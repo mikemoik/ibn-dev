@@ -1,0 +1,62 @@
+# GitHub Release of one OS branch, on request: pushing a tag <os>-v<version>
+# (e.g. ubu244-v0.1.0, rhel9-v1.0.0) releases os/<os> at that tag, created here
+# in CI with the workflow's own token: releasing needs only `git push origin
+# <tag>`. Nothing is released on plain pushes.
+# The tag must be on branch os/<os> (else the run fails). The workflow runs
+# from the tagged commit, so this file has to be on that OS branch.
+# Notes: release-notes/<tag>.md at the tagged commit; missing -> the commit
+# subjects since the previous <os>-v* tag. Assets: ibn-dev-<os>-<version>.tar.gz
+# (git archive of the tagged commit, dist/ included, unpacks to
+# ibn-dev-<os>-<version>/; the offline install tarball) + its .sha256.
+# A release that already exists (tag moved) gets its notes and assets replaced
+# and is published again (deleting its tag turned it into a draft).
+name: release
+
+on:
+  push:
+    tags: ['*-v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Create the release
+        run: |
+          tag="$GITHUB_REF_NAME"            # e.g. ubu244-v0.1.0
+          os="${tag%-v*}"
+          version="${tag##*-v}"
+          branch="os/$os"
+          git rev-parse -q --verify "refs/remotes/origin/$branch" >/dev/null ||
+            { echo "::error::tag $tag: no branch $branch"; exit 1; }
+          git merge-base --is-ancestor "$tag" "origin/$branch" ||
+            { echo "::error::tag $tag is not on branch $branch"; exit 1; }
+          notes="release-notes/$tag.md"
+          if [ ! -f "$notes" ]; then
+            prev=$(git describe --tags --abbrev=0 --match "$os-v*" "$tag^" 2>/dev/null || true)
+            notes=notes.md
+            {
+              echo "ibn-dev for \`$os\` (branch \`$branch\`)."
+              echo
+              echo "Changes${prev:+ since $prev}:"
+              git log --format='- %s (%h)' ${prev:+$prev..}"$tag"
+            } > "$notes"
+          fi
+          name="ibn-dev-$os-$version"
+          mkdir -p out
+          git archive --format=tar.gz --prefix="$name/" -o "out/$name.tar.gz" "$tag"
+          (cd out && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release edit "$tag" --title "ibn-dev $os $version" --notes-file "$notes" --draft=false
+            gh release upload "$tag" out/* --clobber
+          else
+            gh release create "$tag" out/* --title "ibn-dev $os $version" --notes-file "$notes" --verify-tag
+          fi
