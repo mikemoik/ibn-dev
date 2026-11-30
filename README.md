@@ -1,9 +1,9 @@
 # ibn-dev
 
-The RHEL9 build environment for C/C++ and Python projects, as a podman
-image: the RHEL toolchain and libraries, plus the C/C++ libraries dnf does not
-have (CMake 4, onnxruntime, ACE+TAO, OpenDDS, GDAL with GTiff and its PROJ
-and GEOS), built
+The Ubuntu 24.04 (noble) build environment for C/C++ and Python projects, as
+a podman image: the Ubuntu toolchain and libraries (apt, main + universe, GDAL
+included), plus the C/C++ libraries apt does not have (CMake 4, onnxruntime,
+ACE+TAO, OpenDDS), built
 **offline from source** out of the upstream release tarballs in `dist/`. Your
 projects are built in the container, installed to the mounted
 `~/workspace/opt`, and run on the host against those libraries.
@@ -29,40 +29,45 @@ built on top of this one (see [kide on top](#kide-on-top)).
 
 ## The image
 
-Built on top of a base image (`BASE` in `podman/base.conf`, default Rocky
-Linux 9, RHEL9-compatible; UBI9 lacks packages the EPEL ones depend on: Qt5,
-gdal-libs, protobuf for opencv, GL libraries for glew/glfw):
+Built on top of a base image (`BASE` in `podman/base.conf`, default
+`docker.io/library/ubuntu:noble`):
 
-- the RHEL packages (from AppStream/CRB/EPEL): gcc/g++, make, cmake,
-  clangd/clang-format/clang-tidy, gdb, lldb, git, perl + perl-Dumpvalue,
-  Python 3.12 with numpy and pybind11, opencv, glew, glfw, gdal-libs (for opencv),
-  Qt5 (`qt5`, and `qt5-qtbase-devel` for its CMake configs), Qt5 Charts
-  (`qt5-qtcharts-devel`, from EPEL; `qt5` does not include it), libtiff + libtiff-devel, and what the PROJ/GEOS/GDAL build
-  needs (sqlite, and the -devel packages of sqlite, libcurl, expat, zlib; all
-  BaseOS/AppStream, no CRB)
+- the Ubuntu packages (apt, main + universe, `--no-install-recommends`):
+  gcc/g++ 13, make, cmake 3.28, pkgconf, clangd/clang-format/clang-tidy/lldb
+  18, gdb, git, perl, Python 3.12 (noble's system python) with pip, venv,
+  numpy and pybind11, opencv 4.6, glew, glfw, GDAL 3.8 with GTiff
+  (`libgdal-dev`, `gdal-bin`) + PROJ 9.4 (`libproj-dev`, `proj-bin`) + GEOS
+  3.12 (`libgeos-dev`), Qt5 (`qtbase5-dev`) + Qt5 Charts (`libqt5charts5-dev`),
+  libtiff (`libtiff-dev`). Not installed on purpose: Eigen, SQLiteCpp, gcem
+  (prod repos ship their own, [3party/](#3rd-party-packages-your-repos-ship-3party);
+  an apt copy could shadow them)
+- the apt proxy (`APT_PROXY` in `podman/base.conf`) in
+  `/etc/apt/apt.conf.d/90ibn-dev-proxy`, if set
 - `build-dist.sh` with `dist/` in `/opt/ibn-dev/dist` (`build-dist.sh` on
   `PATH`), not the built libraries ([Libraries](#libraries-built-into-workspaceibn-dist))
 - pip (newest) and uv for Python 3.12, pip-installed by the image's user
   (`IBNDEV_USER`) into its `~/.local`; root installs nothing with pip, it only
-  sets up their config and certificate system-wide
+  sets up their config and certificate system-wide. Ubuntu's PEP 668 marker
+  (`/usr/lib/python3*/EXTERNALLY-MANAGED`) is removed, so `pip install --user`
+  works as on RHEL
 - `safe.directory = *` for git; bash is the shell
 
 ### Build
 
 From the repo root (a checkout or an unpacked tarball; the last argument of
 `podman build` is the directory copied into the build), a few minutes, mostly
-dnf:
+apt:
 
     podman build --build-arg-file podman/base.conf -t ibn-dev -f podman/Containerfile.ibn-dev .
 
 Straight from the GitLab (podman clones the repo itself; public project
 only; the arg file is local, so its values are given directly):
 
-    podman build --build-arg BASE=docker.io/rockylinux/rockylinux:9 --build-arg CONF_DIR=podman/conf --build-arg IBNDEV_USER=default --build-arg IBNDEV_UID=1001 --build-arg IBNDEV_GID=1001 --build-arg PIP_INDEX_URL=https://pypi.org/simple -t ibn-dev -f podman/Containerfile.ibn-dev https://gitlab.com/kreatos/ibn-dev.git
+    podman build --build-arg BASE=docker.io/library/ubuntu:noble --build-arg APT_PROXY= --build-arg CONF_DIR=podman/conf --build-arg IBNDEV_USER=default --build-arg IBNDEV_UID=1001 --build-arg IBNDEV_GID=1001 --build-arg PIP_INDEX_URL=https://pypi.org/simple -t ibn-dev -f podman/Containerfile.ibn-dev https://gitlab.com/kreatos/ibn-dev.git
 
-The `dnf install` steps need the base's repos (Rocky + CRB + EPEL by
-default) and the `pip install` step the pip repo, so the build needs internet
-or a mirror. Offline box: build on a connected machine and carry the image
+The `apt-get install` step needs the base's repos (Ubuntu main + universe
+by default; through `APT_PROXY` if set) and the `pip install` step the pip
+repo, so the build needs internet or a mirror. Offline box: build on a connected machine and carry the image
 over (`podman save -o ibn-dev.tar ibn-dev`, then `podman load -i ibn-dev.tar`).
 
 ### Run
@@ -71,19 +76,23 @@ over (`podman save -o ibn-dev.tar ibn-dev`, then `podman load -i ibn-dev.tar`).
 
 - `-v "$HOME/workspace:/workspace:Z"`: your `~/workspace` (create it once:
   `mkdir -p ~/workspace`) on `/workspace`, the container's working directory.
-  `:Z` relabels it for SELinux (needed on RHEL).
+  `:Z` relabels it for SELinux (harmless where SELinux is off, as on Ubuntu).
 - `--userns=keep-id:uid=1001,gid=1001`: the container runs as `IBNDEV_USER`
   (`default`, uid/gid 1001, `podman/base.conf`), not root. With rootless
   podman (your normal user, not `sudo podman`) this maps your host user to
   it, so the files it writes stay yours (podman 4.3+).
 - `--http-proxy=false`: the host's proxy variables stay out (the build still
-  gets them, so dnf and pip can use the proxy). As a fallback, the shells'
+  gets them, so apt and pip can use the proxy; apt also uses `APT_PROXY`). As a fallback, the shells'
   hook loader unsets them too.
-- Root inside for a one-off (e.g. `dnf install` to try a package): add
+- Root inside for a one-off (e.g. `apt-get update && apt-get install` to try a package): add
   `--user root` and leave out `--userns=…`. Not kept: the next container
   starts from the image again.
 
 #### GPU (CUDA inference)
+
+Not yet ported on this branch (os/ubu244): the mounts below are the RHEL host's
+paths (cuDNN RPMs in `/usr/lib64`); on an Ubuntu host cuDNN's `.deb`s put them in
+`/usr/lib/x86_64-linux-gnu` (`dpkg -L libcudnn9-cuda-13`).
 
 The image has no CUDA. onnxruntime (CUDA 13 build) runs on the CPU without
 it; for the CUDA provider (`AppendExecutionProvider_CUDA`) the host's GPU,
@@ -159,38 +168,29 @@ after an image update that changes `dist/`.
 
 | What | From | In `PREFIX` |
 |---|---|---|
-| CMake 4.4.4 | upstream's prebuilt Linux x86_64 tarball | `bin/cmake`, `ctest`, `cpack`: first on `PATH`, ahead of RHEL's cmake 3.31 |
+| CMake 4.4.4 | upstream's prebuilt Linux x86_64 tarball | `bin/cmake`, `ctest`, `cpack`: first on `PATH`, ahead of Ubuntu's cmake 3.28 |
 | onnxruntime 1.30.0 (CUDA 13) | upstream's prebuilt Linux x64 GPU tarball (`gpu_cuda13`) | `include/onnxruntime`, `lib64`; `find_package(onnxruntime)` → `onnxruntime::onnxruntime`, `pkg-config libonnxruntime`; CUDA provider in `lib64/libonnxruntime_providers_cuda.so` |
 | ACE 8.0.8 + TAO 4.0.8 | source, compiled by `build-dist.sh` | `lib/libACE*`, `libTAO*`, `include/{ace,tao,orbsvcs}`, `bin/tao_idl`; TAO_IDL's headers in `share/tao/TAO_IDL/{include,be_include}` |
 | OpenDDS 3.34.0 (+ RapidJSON headers) | source, compiled by `build-dist.sh` with OpenDDS's `configure` | `lib/libOpenDDS_*`, `include/dds`, `bin/opendds_idl`; `find_package(OpenDDS)` with `opendds_target_sources()` |
-| PROJ 9.6.0, GEOS 3.13.1 | source, compiled by `build-dist.sh` with CMake | `lib64/libproj.so.25`, `libgeos_c.so.1`, `include/proj*.h`, `geos*.h`, `bin/projinfo` etc., `share/proj` (`proj.db`); `find_package(PROJ)`, `find_package(GEOS)` |
-| GDAL 3.10.3 (with GTiff/COG) | source, compiled by `build-dist.sh` with CMake | `lib64/libgdal.so.36`, `include/gdal*.h` etc., `bin/gdalinfo` etc., `share/gdal`; `find_package(GDAL)` → `GDAL::GDAL`, `pkg-config gdal` |
 
-ACE+TAO, OpenDDS, PROJ, GEOS and GDAL compile (release builds, no tests);
-their libraries find each other through `$ORIGIN`-relative RPATHs. GDAL is
-built because RHEL9's `gdal-libs` (AppStream) is a minimal build whose only
-raster drivers are VRT and MEM, without GTiff. This build has the GTiff/COG
-driver and GDAL's other built-in drivers. PROJ and GEOS are built because
-RHEL9 has their libraries in AppStream but `proj-devel`/`geos-devel` only in
-CRB, which RHEL hosts usually do not have; they are the same versions as
-RHEL's (same sonames). GDAL uses its internal json-c (`json-c-devel` is CRB
-only too) and libgeotiff (EPEL only), and RHEL's sqlite, libcurl, expat,
-zlib and libtiff. It has the same soname as RHEL's (`libgdal.so.36`):
-libraries linked against RHEL's GDAL (opencv) use this one in programs that
-load it. PROJ finds `share/proj` next to its library, so it needs no
-environment variable. `NO_GDAL=1 build-dist.sh` skips PROJ, GEOS and GDAL. `build-dist.sh` removes the build-tree paths OpenDDS leaves in
+ACE+TAO and OpenDDS compile (release builds, no tests); their libraries
+find each other through `$ORIGIN`-relative RPATHs. GDAL, PROJ and GEOS are not
+in the dist on Ubuntu (unlike on RHEL9, whose `gdal-libs` has no GTiff and
+whose PROJ/GEOS `-devel` packages are CRB only): noble's apt GDAL 3.8 is a full
+build with GTiff, and opencv links it (`libgdal.so.34`), so a program loads one
+GDAL. Use them with `find_package(GDAL)` → `GDAL::GDAL`, `find_package(PROJ)`,
+`find_package(GEOS)`, as installed by apt. `build-dist.sh` removes the build-tree paths OpenDDS leaves in
 its installed `share/cmake/OpenDDS/config.cmake`, so the package resolves to
 `PREFIX`.
 
 `build-dist.sh` also installs `PREFIX/bin/ibn-dist-env.sh` (bash) and
 `ibn-dist-env.fish` (fish). Sourced, they set the environment for building
 against the libraries and running what links them: `PREFIX/bin` first on
-`PATH`, `CMAKE_PREFIX_PATH=PREFIX`, `PKG_CONFIG_PATH`,
+`PATH`, `CMAKE_PREFIX_PATH=PREFIX:PREFIX/lib64/cmake`,
+`CMAKE_LIBRARY_PATH=PREFIX/lib64`, `PKG_CONFIG_PATH`,
 `CPLUS_INCLUDE_PATH=PREFIX/include:PREFIX/include/onnxruntime` (so `#include <onnxruntime_cxx_api.h>` also works without onnxruntime's CMake target), `LIBRARY_PATH` and `LD_LIBRARY_PATH`
 (`PREFIX/lib`, `lib64`), `ACE_ROOT`, `TAO_ROOT`, `DDS_ROOT`
-(`PREFIX/share/{ace,tao,dds}`, for `opendds_idl` or MPC by hand), and
-`GDAL_DATA=PREFIX/share/gdal` (GDAL's compiled-in data path is the `PREFIX`
-it was built in). They find `PREFIX` from their own path, so the same file
+(`PREFIX/share/{ace,tao,dds}`, for `opendds_idl` or MPC by hand). They find `PREFIX` from their own path, so the same file
 works wherever `PREFIX` is seen, and sourcing one twice adds nothing twice.
 New shells in the container source it themselves (hook `10-ibn-dev.*`); in
 the shell `build-dist.sh` ran in, source it once by hand. On the host:
@@ -222,12 +222,13 @@ environment.
 
 Other projects then find what was installed there with no hints. The hooks
 (`10-ibn-dev.{sh,fish}`) add `/workspace/opt` right after the `ibn-dist`
-entries (so it never hides a dist library) and before RHEL's:
+entries (so it never hides a dist library) and before the system's:
 
 | Variable | `/workspace/opt` entries |
 |---|---|
 | `PATH` | `bin` |
-| `CMAKE_PREFIX_PATH` | `/workspace/opt` (`find_package`) |
+| `CMAKE_PREFIX_PATH` | `/workspace/opt`, `lib64/cmake` (`find_package`) |
+| `CMAKE_LIBRARY_PATH` | `lib64` (`find_library`) |
 | `PKG_CONFIG_PATH` | `lib64/pkgconfig`, `lib/pkgconfig` |
 | `CPLUS_INCLUDE_PATH` | `include` |
 | `LIBRARY_PATH`, `LD_LIBRARY_PATH` | `lib64`, `lib` |
@@ -238,7 +239,9 @@ installs a CMake package (`install(TARGETS foo EXPORT fooTargets …)`,
 `install(EXPORT fooTargets NAMESPACE foo:: DESTINATION
 ${CMAKE_INSTALL_LIBDIR}/cmake/foo)` and a `fooConfig.cmake` from
 `configure_package_config_file`). Install destinations should be relative
-(`GNUInstallDirs`: on RHEL `CMAKE_INSTALL_LIBDIR` is `lib64`). Public headers
+(`GNUInstallDirs`: on Ubuntu `CMAKE_INSTALL_LIBDIR` is `lib` for a prefix
+like `/workspace/opt`, the multiarch `lib/x86_64-linux-gnu` only for `/usr`;
+the dist itself keeps `lib64` for onnxruntime, as on RHEL). Public headers
 go under `include/foo/` and are included as `<foo/bar.h>`, so two projects'
 headers cannot collide; install them with
 `install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})`, and the
@@ -252,14 +255,25 @@ The host then runs them against the dist libraries. Two conditions:
 
       set(CMAKE_INSTALL_RPATH "$ORIGIN/../lib64;$ORIGIN/../lib;$ORIGIN/../../ibn-dist/lib64;$ORIGIN/../../ibn-dist/lib")
 
-  ACE, TAO, OpenDDS and GDAL are already built this way (within `ibn-dist`).
+  ACE, TAO and OpenDDS are already built this way (within `ibn-dist`).
   The alternative is sourcing `ibn-dist-env.sh` on the host, which sets
   `LD_LIBRARY_PATH`.
 - **The container must not be newer than the host.** Use a base image
-  (`podman/base.conf`) whose RHEL9 minor version is not newer than the host's,
-  because a binary built against a newer glibc or libstdc++ may not start on an
-  older host. The RHEL packages the software uses (opencv, gdal-libs, Qt5, …)
-  must be installed on the host too.
+  (`podman/base.conf`) whose Ubuntu release is not newer than the host's (noble
+  keeps glibc 2.39 for its whole life; the image's apt packages are as new as
+  the build day, so keep the host's updated), because a binary built against a
+  newer glibc or libstdc++ may not start on an older host. The apt packages the
+  software uses (the runtime libraries of opencv, GDAL/PROJ/GEOS, Qt5, glew,
+  glfw, …) must be installed on the host too, from main + universe.
+
+lib64 on Ubuntu: CMake's `Platform/Linux.cmake` turns
+`FIND_LIBRARY_USE_LIB64_PATHS` off on every Debian-family system
+(`/etc/debian_version`), so `find_package` would skip `PREFIX/lib64/cmake`
+and `find_library` `PREFIX/lib64`; no variable turns it back on. The
+`lib64/cmake` prefix and `CMAKE_LIBRARY_PATH` entries above (dist and
+`/workspace/opt`) restore both, for shells in the container and for the host
+after sourcing `ibn-dist-env.*`. A build started outside such a shell needs
+`-DCMAKE_PREFIX_PATH=…/lib64/cmake` itself.
 
 Gotcha: `onnxruntime_c_api.h` defines a macro `NO_EXCEPTION`, which breaks
 TAO's `CORBA::exception_type` enum (`tao/Exception.h`). Keep onnxruntime and
@@ -299,28 +313,28 @@ Visual Studio pass it explicitly (`-DCMAKE_INSTALL_PREFIX=C:/…/opt`), build wi
 `--config Release` and add it to the project's `CMAKE_PREFIX_PATH`.
 
 The project then uses `find_package(SQLite3)` (CMake's `FindSQLite3`, target
-`SQLite::SQLite3`; `/workspace/opt` is searched before RHEL's `sqlite-libs`),
+`SQLite::SQLite3`; `/workspace/opt` is searched before the system's libsqlite3),
 `find_package(Eigen3 CONFIG)` (`Eigen3::Eigen`) and `find_package(gcem CONFIG)`.
 
 ### Another base image
 
 The Containerfile names no base image and sets up no repos itself;
 `podman/base.conf` and the files in its `CONF_DIR` do, and only they change
-for another base (e.g. a company RHEL9 image with its own dnf repos):
+for another base (e.g. a company Ubuntu 24.04 image with its own apt mirror):
 
 - `BASE=<image>`, read with `--build-arg-file` (podman ≥ 4.7). Default:
-  `docker.io/rockylinux/rockylinux:9`. Without the file,
+  `docker.io/library/ubuntu:noble`. Without the file,
   `--build-arg BASE=<image>`; with neither, the build stops (no default).
 - `CONF_DIR` (default `podman/conf`, relative to the repo root; it has to be
   inside the build context): files copied into the image —
-  - `repos.sh`: runs as root before any `dnf install`. Default: enables CRB
-    and EPEL (Rocky's stand-in for the target repos). Replace it with
-    whatever the base needs so dnf finds every package the Containerfile
-    installs (e.g. copying `.repo` files into `/etc/yum.repos.d/`), or with
-    an empty script if the base is ready as is.
-  - `ubi.repo` to `/etc/yum.repos.d/` (the repo has an empty one)
+  - `repos.sh`: runs as root before any `apt-get install` (after the apt
+    proxy is set). Default: only checks that universe is enabled in
+    `/etc/apt/sources.list.d/ubuntu.sources` (noble's image has main +
+    universe). Replace it with whatever the base needs so apt finds every
+    package the Containerfile installs (e.g. the company mirror's deb822
+    file and signing key), or with an empty script if the base is ready as is.
   - `pip.conf` to `/etc/pip.conf`: `index-url` (the pip package repo) and
-    `cert = /etc/pki/tls/certs/ca-bundle.crt` (the system trust store)
+    `cert = /etc/ssl/certs/ca-certificates.crt` (the system trust store)
   - `uv.toml` to `/etc/uv/uv.toml`; uv does not read `pip.conf`, so the repo
     goes here too (`[[index]]` with `default = true`), plus
     `system-certs = true`, `python-preference = "only-system"`,
@@ -330,22 +344,28 @@ for another base (e.g. a company RHEL9 image with its own dnf repos):
   - `pip-server.crt`: the pip server's certificate, or the company CA that
     signed it (PEM, `BEGIN CERTIFICATE`; the build stops on anything else or
     on a private key in it). It goes into the system trust store
-    (`/etc/pki/ca-trust/source/anchors/`, `update-ca-trust`), so every pip
+    (`/usr/local/share/ca-certificates/`, `update-ca-certificates`), so every pip
     and uv call trusts the repo, at build time and at runtime. The repo has
     a self-signed dummy; replace it with the real one on prod.
+- `APT_PROXY` (default empty): the proxy apt uses, e.g.
+  `http://proxy.example.com:3128`; written to
+  `/etc/apt/apt.conf.d/90ibn-dev-proxy` (`Acquire::http::Proxy` and
+  `Acquire::https::Proxy`) before `repos.sh`, and kept in the image for root's
+  `apt-get` in the container. Empty: no file.
 - `PIP_INDEX_URL` (default `https://pypi.org/simple`): the pip package repo.
   `pip.conf` and `uv.toml` are templates; the build replaces
   `@PIP_INDEX_URL@` in both with it (and stops if it is empty). On prod set
   the company repo here, nothing else changes. Then `IBNDEV_USER` runs
-  `/usr/bin/python3.12 -m pip install --user --upgrade pip uv` (the dnf
+  `/usr/bin/python3 -m pip install --user --upgrade pip uv` (the apt
   Python by full path: pip refuses `--user` in a venv, which some base images
   put first on `PATH`).
 - `IBNDEV_USER`, `IBNDEV_UID`, `IBNDEV_GID` (default `default`, 1001, 1001): the
   user the image runs as. Every install step runs as root; the last step
   switches to `IBNDEV_USER`. A base image that already has that user (e.g.
-  `default` in Red Hat's application images, or kide) keeps it; set
+  kide) keeps it; set
   `IBNDEV_UID`/`IBNDEV_GID` to its uid/gid then (`podman run --rm <base> id
-  default`). Otherwise it is created with them. Change the numbers in
+  default`). Otherwise it is created with them. noble's own `ubuntu` user
+  (uid 1000) is left alone. Change the numbers in
   `--userns=keep-id:uid=…,gid=…` too if you change them here.
 
 ### kide on top
@@ -376,6 +396,9 @@ extension with podman): a thin layer adding `~/.vscode-server`, and a
 `devcontainer.json` template. See [devcontainer/README.md](devcontainer/README.md).
 
 ## Testing
+
+Not yet ported on this branch (os/ubu244): the tests below still build on
+UBI9/Rocky and check the RHEL layout (dist GDAL in `lib64`).
 
 - `test/run.sh` builds a clean `registry.access.redhat.com/ubi9/ubi` image
   with only RPMs from its own repos (no CRB/EPEL, like the RHEL hosts), then
@@ -442,19 +465,6 @@ the repo root (the upstream ones need network):
     # RapidJSON: GitHub's archive of the pinned commit, no upstream checksum;
     # the pin is the commit id plus the sha256 recorded when it was fetched
 
-    # PROJ: upstream's md5
-    curl -fsSL https://github.com/OSGeo/PROJ/releases/download/9.6.0/proj-9.6.0.tar.gz.md5
-    md5sum dist/proj-9.6.0.tar.gz
-
-    # GEOS: no upstream checksum; the GitHub release asset and the copy on
-    # download.osgeo.org are identical
-    curl -fsSL https://download.osgeo.org/geos/geos-3.13.1.tar.bz2 | sha256sum
-    sha256sum dist/geos-3.13.1.tar.bz2
-
-    # GDAL: upstream's md5 (signed: gdal-3.10.3.tar.gz.sig)
-    curl -fsSL https://github.com/OSGeo/gdal/releases/download/v3.10.3/gdal-3.10.3.tar.gz.md5
-    md5sum dist/gdal-3.10.3.tar.gz
-
 For a new pin, run the matching upstream check before committing.
 
 ## Moving the repo to an on-prem GitLab
@@ -483,11 +493,8 @@ Everything in `dist/`, with the pinned upstream version and its license.
 |---|---|---|---|
 | dist/ace-tao | <https://github.com/DOCGroup/ACE_TAO/releases/download/ACE%2BTAO-8_0_8/ACE%2BTAO-src-8.0.8.tar.bz2> | `8.0.8 (source)` | DOC (`ACE_wrappers/COPYING`) |
 | dist/cmake | <https://github.com/Kitware/CMake/releases/download/v4.4.4/cmake-4.4.4-linux-x86_64.tar.gz> | `4.4.4 (prebuilt)` | BSD-3-Clause (`Copyright.txt`; the binary tarball bundles its third-party notices in `doc/cmake`) |
-| dist/geos | <https://github.com/libgeos/geos/releases/download/3.13.1/geos-3.13.1.tar.bz2> | `3.13.1 (source)` | LGPL-2.1-or-later (`COPYING`; shared libraries, linked dynamically) |
-| dist/gdal | <https://github.com/OSGeo/gdal/releases/download/v3.10.3/gdal-3.10.3.tar.gz> | `3.10.3 (source)` | MIT (`LICENSE.TXT`, which lists the few differently licensed parts, none of them built here) |
 | dist/onnxruntime | <https://github.com/microsoft/onnxruntime/releases/download/v1.30.0/onnxruntime-linux-x64-gpu_cuda13-1.30.0.tgz> | `1.30.0 (prebuilt)` | MIT (`LICENSE`, `ThirdPartyNotices.txt` next to it) |
 | dist/opendds | <https://github.com/OpenDDS/OpenDDS/releases/download/v3.34.0/OpenDDS-3.34.0.tar.gz> | `3.34.0 (source)` | LicenseRef-OpenDDS (`LICENSE`: permissive OCI license, no SPDX id) |
-| dist/proj | <https://github.com/OSGeo/PROJ/releases/download/9.6.0/proj-9.6.0.tar.gz> | `9.6.0 (source)` | MIT (`COPYING`) |
 | dist/rapidjson | <https://github.com/Tencent/rapidjson/archive/fd3dc29a5c2852df569e1ea81dbde2c412ac5051.tar.gz> | `fd3dc29a5c28` | MIT (`license.txt`; `bin/jsonchecker` is under the JSON license, not used) |
 
 ## System check

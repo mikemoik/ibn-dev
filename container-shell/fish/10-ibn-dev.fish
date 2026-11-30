@@ -5,7 +5,7 @@ fish_add_path -g ~/.local/bin
 # your prod projects, installed to IBN_OPT_PREFIX (/workspace/opt; cmake
 # installs there by default via CMAKE_INSTALL_PREFIX): found by CMake,
 # pkg-config, the compiler and linker and at run time, after the dist libraries
-# below (which go in front of them) and before RHEL's
+# below (which go in front of them) and before the system's
 if set -q IBN_OPT_PREFIX
     set -l p $IBN_OPT_PREFIX
     # VAR DIR…: the DIRs at the front of the path variable VAR, each once
@@ -18,7 +18,9 @@ if set -q IBN_OPT_PREFIX
         set -gx $var $dirs $rest
     end
     __ibn_opt_prepend PATH $p/bin
-    __ibn_opt_prepend CMAKE_PREFIX_PATH $p
+    __ibn_opt_prepend CMAKE_PREFIX_PATH $p $p/lib64/cmake
+    # lib64 for CMake on Ubuntu (it skips lib64 there; see ibn-dist-env.fish)
+    __ibn_opt_prepend CMAKE_LIBRARY_PATH $p/lib64
     __ibn_opt_prepend PKG_CONFIG_PATH $p/lib64/pkgconfig $p/lib/pkgconfig
     __ibn_opt_prepend CPLUS_INCLUDE_PATH $p/include
     __ibn_opt_prepend LIBRARY_PATH $p/lib64 $p/lib
@@ -27,7 +29,7 @@ if set -q IBN_OPT_PREFIX
     functions -e __ibn_opt_prepend
 end
 # the C/C++ libraries in IBN_DIST_PREFIX (CMAKE_PREFIX_PATH, CPLUS_INCLUDE_PATH,
-# LIBRARY_PATH, ACE_ROOT/TAO_ROOT/DDS_ROOT, GDAL_DATA, …), once build-dist.sh
+# LIBRARY_PATH, ACE_ROOT/TAO_ROOT/DDS_ROOT, …), once build-dist.sh
 # has installed them
 if set -q IBN_DIST_PREFIX; and test -f $IBN_DIST_PREFIX/bin/ibn-dist-env.fish
     source $IBN_DIST_PREFIX/bin/ibn-dist-env.fish

@@ -8,7 +8,7 @@ esac
 # your prod projects, installed to IBN_OPT_PREFIX (/workspace/opt; cmake
 # installs there by default via CMAKE_INSTALL_PREFIX): found by CMake,
 # pkg-config, the compiler and linker and at run time, after the dist libraries
-# below (which go in front of them) and before RHEL's
+# below (which go in front of them) and before the system's
 if [ -n "${IBN_OPT_PREFIX:-}" ]; then
   _ibn_opt_prepend() { # VAR DIR: DIR at the front of the :-list VAR, once
     local val=":${!1-}:"
@@ -18,7 +18,10 @@ if [ -n "${IBN_OPT_PREFIX:-}" ]; then
     export "$1=$2${val:+:$val}"
   }
   _ibn_opt_prepend PATH "$IBN_OPT_PREFIX/bin"
+  _ibn_opt_prepend CMAKE_PREFIX_PATH "$IBN_OPT_PREFIX/lib64/cmake"
   _ibn_opt_prepend CMAKE_PREFIX_PATH "$IBN_OPT_PREFIX"
+  # lib64 for CMake on Ubuntu (it skips lib64 there; see ibn-dist-env.sh)
+  _ibn_opt_prepend CMAKE_LIBRARY_PATH "$IBN_OPT_PREFIX/lib64"
   _ibn_opt_prepend PKG_CONFIG_PATH "$IBN_OPT_PREFIX/lib/pkgconfig"
   _ibn_opt_prepend PKG_CONFIG_PATH "$IBN_OPT_PREFIX/lib64/pkgconfig"
   _ibn_opt_prepend CPLUS_INCLUDE_PATH "$IBN_OPT_PREFIX/include"
@@ -30,7 +33,7 @@ if [ -n "${IBN_OPT_PREFIX:-}" ]; then
   unset -f _ibn_opt_prepend
 fi
 # the C/C++ libraries in IBN_DIST_PREFIX (CMAKE_PREFIX_PATH, CPLUS_INCLUDE_PATH,
-# LIBRARY_PATH, ACE_ROOT/TAO_ROOT/DDS_ROOT, GDAL_DATA, …), once build-dist.sh
+# LIBRARY_PATH, ACE_ROOT/TAO_ROOT/DDS_ROOT, …), once build-dist.sh
 # has installed them
 if [ -n "${IBN_DIST_PREFIX:-}" ] && [ -f "$IBN_DIST_PREFIX/bin/ibn-dist-env.sh" ]; then
   . "$IBN_DIST_PREFIX/bin/ibn-dist-env.sh"

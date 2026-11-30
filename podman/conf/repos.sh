@@ -1,13 +1,15 @@
 #!/bin/sh
 # Repo setup for podman/Containerfile.ibn-dev, run as root before any
-# dnf install (copied from $CONF_DIR, see podman/base.conf). Replace it for
-# another base: whatever the
-# base image needs so that dnf finds every package the Containerfile installs
-# (e.g. copy in .repo files), or nothing if its repos are already set up.
+# apt-get install (copied from $CONF_DIR, see podman/base.conf; the apt proxy,
+# APT_PROXY, is already set up when it runs). Replace it for another base:
+# whatever the base image needs so that apt finds every package the
+# Containerfile installs (e.g. write the company mirror's deb822 file to
+# /etc/apt/sources.list.d/ubuntu.sources, add its signing key), or nothing if
+# its repos are already set up.
 #
-# Rocky Linux 9 (base.conf's default): CRB (pybind11-devel) and EPEL (opencv,
-# glew, glfw), standing in for the RHEL9 target's own repos. gdal-libs and
-# qt5 are in AppStream; GDAL with GTiff is built by build-dist.sh.
+# ubuntu:noble (base.conf's default): main + universe from the Ubuntu mirrors,
+# already enabled in the image's /etc/apt/sources.list.d/ubuntu.sources;
+# checked here, since most of the toolchain is in universe.
 set -eu
-dnf -y install dnf-plugins-core epel-release
-dnf config-manager --set-enabled crb
+grep -qE '^Components:.*\buniverse\b' /etc/apt/sources.list.d/ubuntu.sources \
+  || { echo "repos.sh: universe is not enabled in /etc/apt/sources.list.d/ubuntu.sources" >&2; exit 1; }

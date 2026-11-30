@@ -18,11 +18,19 @@ _ibn_dist_prepend() { # VAR DIR: DIR at the front of the :-list VAR, once
 IBN_DIST_PREFIX=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 export IBN_DIST_PREFIX
 
-# CMake 4, tao_idl, opendds_idl, … ahead of RHEL's
+# CMake 4, tao_idl, opendds_idl, … ahead of Ubuntu's
 _ibn_dist_prepend PATH "$IBN_DIST_PREFIX/bin"
-# find_package(OpenDDS/ACE/TAO/onnxruntime/GDAL) without -D hints
+# find_package(OpenDDS/ACE/TAO/onnxruntime) without -D hints
+_ibn_dist_prepend CMAKE_PREFIX_PATH "$IBN_DIST_PREFIX/lib64/cmake"
 _ibn_dist_prepend CMAKE_PREFIX_PATH "$IBN_DIST_PREFIX"
-# pkg-config: ACE, TAO, TAO_* (lib), libonnxruntime and gdal (lib64)
+# lib64 for CMake: on Ubuntu (any Debian-family system, /etc/debian_version)
+# CMake's Platform/Linux.cmake turns FIND_LIBRARY_USE_LIB64_PATHS off, so
+# find_package skips PREFIX/lib64/cmake and find_library PREFIX/lib64; there is
+# no variable to turn it back on. lib64/cmake as a prefix of its own
+# (find_package also looks in <prefix>/<name>*/) and lib64 in
+# CMAKE_LIBRARY_PATH (searched as is) bring both back.
+_ibn_dist_prepend CMAKE_LIBRARY_PATH "$IBN_DIST_PREFIX/lib64"
+# pkg-config: ACE, TAO, TAO_* (lib), libonnxruntime (lib64)
 _ibn_dist_prepend PKG_CONFIG_PATH "$IBN_DIST_PREFIX/lib64/pkgconfig"
 _ibn_dist_prepend PKG_CONFIG_PATH "$IBN_DIST_PREFIX/lib/pkgconfig"
 # the compiler and linker without -I/-L: #include <ace/...>, -lACE -lTAO ...;
@@ -40,7 +48,5 @@ _ibn_dist_prepend LD_LIBRARY_PATH "$IBN_DIST_PREFIX/lib"
 export ACE_ROOT=$IBN_DIST_PREFIX/share/ace
 export TAO_ROOT=$IBN_DIST_PREFIX/share/tao
 export DDS_ROOT=$IBN_DIST_PREFIX/share/dds
-# GDAL's data files (its compiled-in path is the PREFIX it was built in)
-export GDAL_DATA=$IBN_DIST_PREFIX/share/gdal
 
 unset -f _ibn_dist_prepend

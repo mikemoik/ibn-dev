@@ -20,11 +20,18 @@ function __ibn_dist_prepend -a var
     set -gx $var $dirs $rest
 end
 
-# CMake 4, tao_idl, opendds_idl, … ahead of RHEL's
+# CMake 4, tao_idl, opendds_idl, … ahead of Ubuntu's
 __ibn_dist_prepend PATH $p/bin
-# find_package(OpenDDS/ACE/TAO/onnxruntime/GDAL) without -D hints
-__ibn_dist_prepend CMAKE_PREFIX_PATH $p
-# pkg-config: ACE, TAO, TAO_* (lib), libonnxruntime and gdal (lib64)
+# find_package(OpenDDS/ACE/TAO/onnxruntime) without -D hints
+__ibn_dist_prepend CMAKE_PREFIX_PATH $p $p/lib64/cmake
+# lib64 for CMake: on Ubuntu (any Debian-family system, /etc/debian_version)
+# CMake's Platform/Linux.cmake turns FIND_LIBRARY_USE_LIB64_PATHS off, so
+# find_package skips PREFIX/lib64/cmake and find_library PREFIX/lib64; there is
+# no variable to turn it back on. lib64/cmake as a prefix of its own
+# (find_package also looks in <prefix>/<name>*/) and lib64 in
+# CMAKE_LIBRARY_PATH (searched as is) bring both back.
+__ibn_dist_prepend CMAKE_LIBRARY_PATH $p/lib64
+# pkg-config: ACE, TAO, TAO_* (lib), libonnxruntime (lib64)
 __ibn_dist_prepend PKG_CONFIG_PATH $p/lib/pkgconfig $p/lib64/pkgconfig
 # the compiler and linker without -I/-L: #include <ace/...>, -lACE -lTAO ...;
 # include/onnxruntime for #include <onnxruntime_cxx_api.h> (as its CMake
@@ -38,7 +45,5 @@ __ibn_dist_prepend LD_LIBRARY_PATH $p/lib $p/lib64
 set -gx ACE_ROOT $p/share/ace
 set -gx TAO_ROOT $p/share/tao
 set -gx DDS_ROOT $p/share/dds
-# GDAL's data files (its compiled-in path is the PREFIX it was built in)
-set -gx GDAL_DATA $p/share/gdal
 
 functions -e __ibn_dist_prepend

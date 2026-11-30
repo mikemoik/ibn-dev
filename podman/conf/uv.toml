@@ -8,7 +8,7 @@
 # Order matters (TOML): the plain settings must stay above the first [[index]]
 # block, otherwise they belong to that index and uv ignores them.
 
-# Use the RHEL Pythons (python3.12 from dnf) and never download one from the
+# Use the system Python (python3 3.12 from apt) and never download one from the
 # internet (no access to GitHub on the target).
 python-preference = "only-system"
 python-downloads = "never"

@@ -11,7 +11,7 @@
 # the whole file's sha256.
 #
 #   manifest/dist.tsv   name <TAB> kind <TAB> version <TAB> file <TAB> url <TAB> sha256
-#                       (cmake, onnxruntime, ACE+TAO, OpenDDS, RapidJSON, PROJ, GEOS, GDAL)
+#                       (cmake, onnxruntime, ACE+TAO, OpenDDS, RapidJSON)
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
