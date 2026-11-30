@@ -26,6 +26,7 @@ built on top of this one (see [kide on top](#kide-on-top)).
 | `test/` | `run.sh` (offline UBI9 build), `prodsim/` (the workflow end to end), `cuda/` (GPU check, [System check](#system-check)) |
 | `scripts/dist-update.sh` | the only step that downloads: refreshes `dist/` and `VERSIONS` |
 | `VERSIONS` | every component with upstream URL and version |
+| `.github/workflows/release.yml`, `release-notes/` | release of an OS branch on tag `<os>-v<version>` ([Releases](#releases-per-os-branch-on-request)) |
 
 ## The image
 
@@ -418,6 +419,28 @@ UBI9/Rocky and check the RHEL layout (dist GDAL in `lib64`).
   then runs the pipeline in `prodsim-host`, a RHEL9 container with only the
   runtime RPMs, and checks the report and a screenshot of the viewer. See
   [test/prodsim/README.md](test/prodsim/README.md).
+
+## Releases (per OS branch, on request)
+
+Each OS branch (`os/rhel9`, `os/rhel10`, `os/ubu244`, …) is released on its
+own, only when someone pushes a tag `<os>-v<version>` on it; plain pushes
+release nothing. `.github/workflows/release.yml` (on the OS branch: a tag
+push runs the workflow file of the tagged commit) then creates the GitHub
+release in CI, so a push over SSH is all it needs:
+
+    # optional notes, else the commit subjects since the previous <os>-v* tag
+    $EDITOR release-notes/ubu244-v0.1.0.md && git add release-notes && git commit -m 'release notes ubu244-v0.1.0'
+    git push origin os/ubu244
+    git tag -a ubu244-v0.1.0 -m 'ibn-dev ubu244 0.1.0'
+    git push origin ubu244-v0.1.0
+
+The run fails if the tag is not on `os/<os>`. Assets:
+`ibn-dev-<os>-<version>.tar.gz` (a `git archive` of the tagged commit,
+`dist/` included, unpacking to `ibn-dev-<os>-<version>/`: the offline
+tarball to build the image from) and its `.sha256`
+(`sha256sum -c ibn-dev-<os>-<version>.tar.gz.sha256`). Don't move a released
+tag (deleting it turns its release into a draft; the workflow publishes it
+again, but a fix should be a new version).
 
 ## Updating the pins (on a connected machine)
 
