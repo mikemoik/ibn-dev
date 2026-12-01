@@ -42,8 +42,9 @@ Built on top of a base image (`BASE` in `podman/base.conf`, default
   libtiff (`libtiff-dev`). Not installed on purpose: Eigen, SQLiteCpp, gcem
   (prod repos ship their own, [3party/](#3rd-party-packages-your-repos-ship-3party);
   an apt copy could shadow them)
-- the apt proxy (`APT_PROXY` in `podman/base.conf`) in
-  `/etc/apt/apt.conf.d/90ibn-dev-proxy`, if set
+- the proxy (`PROXY` in `podman/base.conf`), if set, for apt in
+  `/etc/apt/apt.conf.d/90ibn-dev-proxy` and for pip as `proxy =` in
+  `/etc/pip.conf`
 - `build-dist.sh` with `dist/` in `/opt/ibn-dev/dist` (`build-dist.sh` on
   `PATH`), not the built libraries ([Libraries](#libraries-built-into-workspaceibn-dist))
 - pip (newest) and uv for Python 3.12, pip-installed by the image's user
@@ -64,11 +65,11 @@ apt:
 Straight from the GitLab (podman clones the repo itself; public project
 only; the arg file is local, so its values are given directly):
 
-    podman build --build-arg BASE=docker.io/library/ubuntu:noble --build-arg APT_PROXY= --build-arg CONF_DIR=podman/conf --build-arg IBNDEV_USER=default --build-arg IBNDEV_UID=1001 --build-arg IBNDEV_GID=1001 --build-arg PIP_INDEX_URL=https://pypi.org/simple -t ibn-dev -f podman/Containerfile.ibn-dev https://gitlab.com/kreatos/ibn-dev.git
+    podman build --build-arg BASE=docker.io/library/ubuntu:noble --build-arg PROXY= --build-arg CONF_DIR=podman/conf --build-arg IBNDEV_USER=default --build-arg IBNDEV_UID=1001 --build-arg IBNDEV_GID=1001 --build-arg PIP_INDEX_URL=https://pypi.org/simple -t ibn-dev -f podman/Containerfile.ibn-dev https://gitlab.com/kreatos/ibn-dev.git
 
 The `apt-get install` step needs the base's repos (Ubuntu main + universe
-by default; through `APT_PROXY` if set) and the `pip install` step the pip
-repo, so the build needs internet or a mirror. Offline box: build on a connected machine and carry the image
+by default) and the `pip install` step the pip
+repo, both through `PROXY` if set, so the build needs internet or a mirror. Offline box: build on a connected machine and carry the image
 over (`podman save -o ibn-dev.tar ibn-dev`, then `podman load -i ibn-dev.tar`).
 
 ### Run
@@ -83,7 +84,7 @@ over (`podman save -o ibn-dev.tar ibn-dev`, then `podman load -i ibn-dev.tar`).
   podman (your normal user, not `sudo podman`) this maps your host user to
   it, so the files it writes stay yours (podman 4.3+).
 - `--http-proxy=false`: the host's proxy variables stay out (the build still
-  gets them, so apt and pip can use the proxy; apt also uses `APT_PROXY`). As a fallback, the shells'
+  gets them, so apt and pip can use the proxy; apt and pip also use `PROXY`). As a fallback, the shells'
   hook loader unsets them too.
 - Root inside for a one-off (e.g. `apt-get update && apt-get install` to try a package): add
   `--user root` and leave out `--userns=…`. Not kept: the next container
@@ -348,11 +349,18 @@ for another base (e.g. a company Ubuntu 24.04 image with its own apt mirror):
     (`/usr/local/share/ca-certificates/`, `update-ca-certificates`), so every pip
     and uv call trusts the repo, at build time and at runtime. The repo has
     a self-signed dummy; replace it with the real one on prod.
-- `APT_PROXY` (default empty): the proxy apt uses, e.g.
-  `http://proxy.example.com:3128`; written to
-  `/etc/apt/apt.conf.d/90ibn-dev-proxy` (`Acquire::http::Proxy` and
-  `Acquire::https::Proxy`) before `repos.sh`, and kept in the image for root's
-  `apt-get` in the container. Empty: no file.
+- `PROXY` (default empty): the proxy apt and pip use, e.g.
+  `http://proxy.example.com:3128` (`http://` also for https repos). apt:
+  written to `/etc/apt/apt.conf.d/90ibn-dev-proxy` (`Acquire::http::Proxy`
+  and `Acquire::https::Proxy`) before `repos.sh`; pip: appended as
+  `proxy = …` to `/etc/pip.conf` (takes precedence over
+  `https_proxy`/`no_proxy`). Both are kept in the image, so they apply at
+  build time and in the container. Empty: neither is written (apt and pip
+  use the proxy variables, if set). uv has no proxy setting, only the proxy
+  variables, which the shells' hook loader unsets: `PROXY` also goes to
+  `/etc/ibn-dev/proxy`, and the `10-ibn-dev` hooks make `uv` a shell function
+  that sets `https_proxy`/`http_proxy` from it for uv alone (in bash and fish
+  shells; `podman run … ibn-dev uv …` without a shell gets plain uv).
 - `PIP_INDEX_URL` (default `https://pypi.org/simple`): the pip package repo.
   `pip.conf` and `uv.toml` are templates; the build replaces
   `@PIP_INDEX_URL@` in both with it (and stops if it is empty). On prod set
@@ -523,6 +531,25 @@ Everything in `dist/`, with the pinned upstream version and its license.
 ## System check
 
 Run on the prod host, paste the output back.
+
+```bash
+# pip repo + its certificate on the host, same config as the image (from the
+# repo root; PIP_INDEX_URL and CONF_DIR set in podman/base.conf, the real
+# pip-server.crt in CONF_DIR)
+. podman/base.conf
+sed -n '/-----BEGIN CERTIFICATE-----/,/-----END CERTIFICATE-----/p' "$CONF_DIR/pip-server.crt" \
+  | sudo tee /usr/local/share/ca-certificates/pip-server.crt >/dev/null
+sudo update-ca-certificates
+sed "s|@PIP_INDEX_URL@|$PIP_INDEX_URL|g" "$CONF_DIR/pip.conf" | sudo tee /etc/pip.conf >/dev/null
+sudo mkdir -p /etc/uv
+sed "s|@PIP_INDEX_URL@|$PIP_INDEX_URL|g" "$CONF_DIR/uv.toml" | sudo tee /etc/uv/uv.toml >/dev/null
+sudo chmod 644 /usr/local/share/ca-certificates/pip-server.crt /etc/pip.conf /etc/uv/uv.toml
+# check: config, then a download through a fresh venv (pip and uv)
+python3 -m pip config list
+python3 -m venv /tmp/pipcheck && /tmp/pipcheck/bin/pip download -v --no-deps -d /tmp/pipcheck/dl pip 2>&1 | grep -E 'Looking in|Saved|Error|error'
+command -v uv && uv pip install --python /tmp/pipcheck/bin/python -v pip 2>&1 | grep -iE 'index|error|Installed|Audited'
+rm -r /tmp/pipcheck
+```
 
 ```bash
 # NVIDIA driver, GPU

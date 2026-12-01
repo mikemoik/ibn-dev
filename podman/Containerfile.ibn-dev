@@ -38,7 +38,7 @@ USER root
 # so a program gets one GDAL. Eigen, SQLiteCpp and gcem are left out on purpose:
 # prod repos ship their own (3party/), an apt copy could shadow them.
 # --no-install-recommends: only what the packages need.
-# APT_PROXY (podman/base.conf): the proxy apt uses, written to
+# PROXY (podman/base.conf): the proxy apt (and pip, below) uses, written to
 # /etc/apt/apt.conf.d/90ibn-dev-proxy before repos.sh and the first apt-get; it
 # stays in the image, so a root `apt-get install` in the container uses it too.
 # Empty: no proxy file (apt then uses http_proxy/https_proxy, if set).
@@ -47,14 +47,14 @@ USER root
 # than 65536 (or none) that gid is not mapped and apt fails with
 # "setgroups 65534 failed - setgroups (22: Invalid argument)".
 ARG CONF_DIR
-ARG APT_PROXY
+ARG PROXY
 COPY $CONF_DIR/repos.sh /tmp/repos.sh
 RUN set -e; \
     echo 'APT::Sandbox::User "root";' >/etc/apt/apt.conf.d/90ibn-dev-sandbox; \
-    if [ -n "$APT_PROXY" ]; then \
-      printf 'Acquire::http::Proxy "%s";\nAcquire::https::Proxy "%s";\n' "$APT_PROXY" "$APT_PROXY" \
+    if [ -n "$PROXY" ]; then \
+      printf 'Acquire::http::Proxy "%s";\nAcquire::https::Proxy "%s";\n' "$PROXY" "$PROXY" \
         >/etc/apt/apt.conf.d/90ibn-dev-proxy; \
-      echo "apt uses the proxy $APT_PROXY"; \
+      echo "apt uses the proxy $PROXY"; \
     fi; \
     /tmp/repos.sh; rm /tmp/repos.sh; \
     export DEBIAN_FRONTEND=noninteractive; \
@@ -88,6 +88,13 @@ RUN set -e; \
 # pip and uv config, system-wide for every user (uv does not read pip.conf).
 # Both are templates: @PIP_INDEX_URL@ becomes PIP_INDEX_URL from
 # podman/base.conf (the pip package repo).
+# PROXY (podman/base.conf, ARG above): appended as `proxy = …` to /etc/pip.conf's
+# [global] (the only section), so pip uses it at build time and in the
+# container; it then takes precedence over http(s)_proxy/no_proxy. Empty: no
+# proxy line. uv has no proxy setting in uv.toml, only the proxy variables,
+# which the shell loaders unset: PROXY also goes to /etc/ibn-dev/proxy, and the
+# 10-ibn-dev hooks wrap uv in a shell function that sets https_proxy/http_proxy
+# from it for uv alone (the rest of the container stays without proxy).
 ARG PIP_INDEX_URL
 COPY $CONF_DIR/pip.conf /etc/pip.conf
 COPY $CONF_DIR/uv.toml /etc/uv/uv.toml
@@ -97,6 +104,12 @@ RUN set -e; \
     sed -i "s|@PIP_INDEX_URL@|$url|g" /etc/pip.conf /etc/uv/uv.toml; \
     ! grep -n '@[A-Z_]*@' /etc/pip.conf /etc/uv/uv.toml \
       || { echo "unreplaced placeholder in pip.conf/uv.toml (above)" >&2; exit 1; }; \
+    if [ -n "$PROXY" ]; then \
+      printf 'proxy = %s\n' "$PROXY" >>/etc/pip.conf; \
+      mkdir -p /etc/ibn-dev; printf '%s\n' "$PROXY" >/etc/ibn-dev/proxy; \
+      chmod 644 /etc/ibn-dev/proxy; \
+      echo "pip and uv use the proxy $PROXY"; \
+    fi; \
     chmod 644 /etc/pip.conf /etc/uv/uv.toml; \
     echo "pip and uv use $PIP_INDEX_URL"
 # git trusts every repo (/etc/gitconfig): mounted projects are owned by whatever

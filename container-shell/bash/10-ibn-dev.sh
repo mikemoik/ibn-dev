@@ -5,6 +5,16 @@ case ":$PATH:" in
   *":$HOME/.local/bin:"*) ;;
   *) PATH="$HOME/.local/bin:$PATH" ;;
 esac
+# uv through the image's proxy (PROXY in podman/base.conf, baked into
+# /etc/ibn-dev/proxy): uv has no proxy setting of its own and the loader unsets
+# the proxy variables, so they are set for uv alone. No file: plain uv.
+if [ -s /etc/ibn-dev/proxy ]; then
+  uv() {
+    local p
+    p=$(cat /etc/ibn-dev/proxy)
+    https_proxy=$p http_proxy=$p HTTPS_PROXY=$p HTTP_PROXY=$p command uv "$@"
+  }
+fi
 # your prod projects, installed to IBN_OPT_PREFIX (/workspace/opt; cmake
 # installs there by default via CMAKE_INSTALL_PREFIX): found by CMake,
 # pkg-config, the compiler and linker and at run time, after the dist libraries
