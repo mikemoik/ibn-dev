@@ -58,17 +58,16 @@ Built on top of a base image (`BASE` in `podman/base.conf`, default
 
 From the repo root (a checkout or an unpacked tarball; the last argument of
 `podman build` is the directory copied into the build), a few minutes, mostly
-apt:
+apt. First the apt lists (required, the standard Ubuntu mirrors are not used):
 
+    cp /etc/apt/sources.list.d/*.list podman/conf/apt/
     podman build --build-arg-file podman/base.conf -t ibn-dev -f podman/Containerfile.ibn-dev .
 
-Straight from the GitLab (podman clones the repo itself; public project
-only; the arg file is local, so its values are given directly):
+Not straight from the GitLab URL: the apt lists are local (git-ignored), so
+a clone podman makes has none and the build stops.
 
-    podman build --build-arg BASE=docker.io/library/ubuntu:noble --build-arg PROXY= --build-arg CONF_DIR=podman/conf --build-arg IBNDEV_USER=default --build-arg IBNDEV_UID=1001 --build-arg IBNDEV_GID=1001 --build-arg PIP_INDEX_URL=https://pypi.org/simple -t ibn-dev -f podman/Containerfile.ibn-dev https://gitlab.com/kreatos/ibn-dev.git
-
-The `apt-get install` step needs the base's repos (Ubuntu main + universe
-by default) and the `pip install` step the pip
+The `apt-get install` step needs the repos in the apt lists (main +
+universe) and the `pip install` step the pip
 repo, both through `PROXY` if set, so the build needs internet or a mirror. Offline box: build on a connected machine and carry the image
 over (`podman save -o ibn-dev.tar ibn-dev`, then `podman load -i ibn-dev.tar`).
 
@@ -329,9 +328,15 @@ for another base (e.g. a company Ubuntu 24.04 image with its own apt mirror):
   `--build-arg BASE=<image>`; with neither, the build stops (no default).
 - `CONF_DIR` (default `podman/conf`, relative to the repo root; it has to be
   inside the build context): files copied into the image —
+  - `apt/*.list` (required): apt source lists (one-line `deb …` format).
+    They go to `/etc/apt/sources.list.d/` and replace the base image's
+    sources (`ubuntu.sources`, `sources.list` removed): the standard
+    `archive.ubuntu.com` mirrors are never used. No `*.list`: the build
+    stops. On prod, after checkout: `cp /etc/apt/sources.list.d/*.list
+    podman/conf/apt/` (git-ignored there; `podman/conf/apt/README.md`).
   - `repos.sh`: runs as root before any `apt-get install` (after the apt
-    proxy is set). Default: only checks that universe is enabled in
-    `/etc/apt/sources.list.d/ubuntu.sources` (noble's image has main +
+    proxy and the `apt/` lists are set). Default: only checks that universe
+    is enabled in `/etc/apt/sources.list.d/` (noble's image has main +
     universe). Replace it with whatever the base needs so apt finds every
     package the Containerfile installs (e.g. the company mirror's deb822
     file and signing key), or with an empty script if the base is ready as is.

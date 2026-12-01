@@ -18,7 +18,7 @@
 # See README.md.
 
 ARG BASE
-# CONF_DIR (podman/base.conf): repos.sh, pip.conf, uv.toml, pip-server.crt
+# CONF_DIR (podman/base.conf): repos.sh, apt/*.list, pip.conf, uv.toml, pip-server.crt
 ARG CONF_DIR
 
 FROM $BASE
@@ -46,11 +46,24 @@ USER root
 # group is nogroup (65534); under rootless podman with a subgid range smaller
 # than 65536 (or none) that gid is not mapped and apt fails with
 # "setgroups 65534 failed - setgroups (22: Invalid argument)".
+# CONF_DIR/apt/*.list (the prod host's lists, copied in after checkout;
+# podman/conf/apt/README.md), required: they go to /etc/apt/sources.list.d/
+# and replace the base image's sources (ubuntu.sources and sources.list are
+# removed: the standard archive.ubuntu.com mirrors are never used), before
+# repos.sh; kept in the image. No *.list: the build stops.
 ARG CONF_DIR
 ARG PROXY
 COPY $CONF_DIR/repos.sh /tmp/repos.sh
+COPY $CONF_DIR/apt /tmp/apt
 RUN set -e; \
     echo 'APT::Sandbox::User "root";' >/etc/apt/apt.conf.d/90ibn-dev-sandbox; \
+    ls /tmp/apt/*.list >/dev/null 2>&1 \
+      || { echo "no apt lists in $CONF_DIR/apt/: copy the prod host's in (cp /etc/apt/sources.list.d/*.list $CONF_DIR/apt/)" >&2; exit 1; }; \
+    rm -f /etc/apt/sources.list.d/ubuntu.sources /etc/apt/sources.list; \
+    cp /tmp/apt/*.list /etc/apt/sources.list.d/; \
+    chmod 644 /etc/apt/sources.list.d/*.list; \
+    echo "apt uses only these lists:"; ls /tmp/apt/*.list | sed 's|.*/|  |'; \
+    rm -rf /tmp/apt; \
     if [ -n "$PROXY" ]; then \
       printf 'Acquire::http::Proxy "%s";\nAcquire::https::Proxy "%s";\n' "$PROXY" "$PROXY" \
         >/etc/apt/apt.conf.d/90ibn-dev-proxy; \

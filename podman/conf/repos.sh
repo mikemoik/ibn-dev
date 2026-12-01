@@ -7,9 +7,10 @@
 # /etc/apt/sources.list.d/ubuntu.sources, add its signing key), or nothing if
 # its repos are already set up.
 #
-# ubuntu:noble (base.conf's default): main + universe from the Ubuntu mirrors,
-# already enabled in the image's /etc/apt/sources.list.d/ubuntu.sources;
-# checked here, since most of the toolchain is in universe.
+# The sources are the lists from $CONF_DIR/apt/ (already in place when this
+# runs; they replace the base image's ubuntu.sources). They must enable
+# universe: checked here, since most of the toolchain is in universe.
 set -eu
-grep -qE '^Components:.*\buniverse\b' /etc/apt/sources.list.d/ubuntu.sources \
-  || { echo "repos.sh: universe is not enabled in /etc/apt/sources.list.d/ubuntu.sources" >&2; exit 1; }
+grep -qsE '^Components:.*\buniverse\b|^deb[[:space:]].*[[:space:]]universe\b' \
+    /etc/apt/sources.list.d/*.sources /etc/apt/sources.list.d/*.list \
+  || { echo "repos.sh: universe is not enabled in /etc/apt/sources.list.d/" >&2; exit 1; }
