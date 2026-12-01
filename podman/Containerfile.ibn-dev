@@ -42,10 +42,15 @@ USER root
 # /etc/apt/apt.conf.d/90ibn-dev-proxy before repos.sh and the first apt-get; it
 # stays in the image, so a root `apt-get install` in the container uses it too.
 # Empty: no proxy file (apt then uses http_proxy/https_proxy, if set).
+# 90ibn-dev-sandbox: apt runs downloads as root instead of user _apt. _apt's
+# group is nogroup (65534); under rootless podman with a subgid range smaller
+# than 65536 (or none) that gid is not mapped and apt fails with
+# "setgroups 65534 failed - setgroups (22: Invalid argument)".
 ARG CONF_DIR
 ARG APT_PROXY
 COPY $CONF_DIR/repos.sh /tmp/repos.sh
 RUN set -e; \
+    echo 'APT::Sandbox::User "root";' >/etc/apt/apt.conf.d/90ibn-dev-sandbox; \
     if [ -n "$APT_PROXY" ]; then \
       printf 'Acquire::http::Proxy "%s";\nAcquire::https::Proxy "%s";\n' "$APT_PROXY" "$APT_PROXY" \
         >/etc/apt/apt.conf.d/90ibn-dev-proxy; \
