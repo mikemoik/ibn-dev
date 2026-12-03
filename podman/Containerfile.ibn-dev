@@ -28,7 +28,8 @@ USER root
 # installed, it runs what is built here): gcc/g++ 13, make, cmake (3.28; the
 # dist's CMake 4 comes first on PATH), pkgconf, tar/gzip/bzip2/xz and perl (also
 # what build-dist.sh needs; MPC, ACE+TAO/OpenDDS tooling),
-# clangd/clang-format/clang-tidy/lldb 18, gdb, git, Python 3.12 (noble's system
+# clangd/clang-format/clang-tidy/lldb 18, gdb, git + openssh-client (git over
+# SSH; only a recommend of git, which --no-install-recommends skips), Python 3.12 (noble's system
 # python) with pip, venv, numpy and pybind11, opencv, glew, glfw, GDAL 3.8 (with
 # GTiff) + PROJ 9.4 + GEOS 3.12 and the gdal tools, Qt5 (qtbase5-dev: the CMake
 # configs) + Qt5 Charts, libtiff. ca-certificates for the pip server's
@@ -73,7 +74,7 @@ RUN set -e; \
     export DEBIAN_FRONTEND=noninteractive; \
     apt-get update; \
     apt-get install -y --no-install-recommends ca-certificates python3 python3-pip python3-venv \
-        git file findutils diffutils passwd \
+        git openssh-client file findutils diffutils passwd \
         gcc g++ make cmake pkgconf clangd clang-format clang-tidy gdb lldb \
         tar gzip bzip2 xz-utils perl \
         python3-numpy python3-pybind11 pybind11-dev \
